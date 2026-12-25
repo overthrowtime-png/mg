@@ -355,7 +355,7 @@ function scaleInWorker(src, options, detail) {
 }
 async function decodeSheet(src, detail, live) {
   if (!live()) return;
-  const height = detail ? detailHeight : stage.clientWidth <= 400 ? 360 : stage.clientWidth <= 545 ? 460 : 570;
+  const height = detail ? detailHeight : phone || stage.clientWidth <= 400 ? 360 : stage.clientWidth <= 545 ? 460 : 570;
   const nativeSize = detail ? height === 960 : (phone || src.includes('/presized/'));
   const options = nativeSize ? {} : {
     resizeWidth: Math.round(height * .4 * (detail ? 8 : 9)),
@@ -388,6 +388,8 @@ const paintQueue = [];
 const primer = document.createElement('canvas');
 const previewPaint = primer.getContext('2d');
 let primingFrame = 0;
+let swipeAhead = null;
+let swipeStep = 1;
 
 function priorityOf(product) {
   if (product === products[runtime.queued?.index] || product === products[runtime.pending]) return 0;
@@ -404,8 +406,9 @@ function schedulePaint() {
     let pick = -1, best = runtime.busy ? 2 : 3;
     for (let i = 0; i < paintQueue.length; ++i) {
       const product = paintQueue[i].product;
-      if (activeTurn && product !== products[runtime.queued?.index]) continue;
-      const rank = priorityOf(product);
+      if (activeTurn && product !== products[runtime.queued?.index] &&
+          product !== swipeAhead && !(phone && activeTurn.committed && product === products[runtime.current])) continue;
+      const rank = product===swipeAhead ? Math.min(1,priorityOf(product)) : priorityOf(product);
       if (rank < best) { pick = i; best = rank; }
       if (best === 0) break;
     }
@@ -462,6 +465,11 @@ products.forEach((product, index) => {
   product.turns = {};
   product.ready = {};
   product.preload = side => {
+    if (runtime.busy && product.ready[side] && !product.turns[side]) {
+      const src=turnURL(id,side);
+      const at=decodeQueue.findIndex(job=>job.src===src);
+      if(at>0)decodeQueue.unshift(...decodeQueue.splice(at,1));
+    }
     if (!product.ready[side]) {
       const task = scheduleSheet(turnURL(id, side)).then(async sheet => {
         await primeBottle(product, sheet, 9, 6, 22);
@@ -959,6 +967,13 @@ stage.addEventListener('pointermove', event => {
     if (Math.abs(dy) > 9 && Math.abs(dy) > Math.abs(dx)) return cancelSwipe();
     if (Math.abs(dx) < 4 || Math.abs(dx) < Math.abs(dy) * 1.25) return;
     swipe.tracking = true;
+    if(phone && !activeTurn && !runtime.busy && motionEnabled && !navigator.connection?.saveData){
+      const step=dx<0?1:-1;
+      const candidate=products[(runtime.current+step+products.length)%products.length];
+      candidate.preload(step);
+      loadPrint(candidate);
+      ensureArt(candidate,true);
+    }
     swipe.anchor = activeTurn ? activeTurn.yaw : drag.yaw;
     if (activeTurn) activeTurn.direct = true;
   }
@@ -1249,6 +1264,7 @@ function settle(index) {
   activeTurn = null;
   sight.autoSince = elapsed;
   const queued = runtime.queued;
+  swipeAhead=null;
   runtime.pending = runtime.queued = null;
   if (runtime.current !== index) showProduct(index);
   front.src = products[index].poster;
@@ -1334,7 +1350,7 @@ async function select(index, direction, quick = false, carryIn = 0) {
     direction, origin: previous, destination: index, committed: false, carryIn,
     direct:quick || !!drag.yaw || !!swipe?.tracking, yaw:drag.yaw * direction,
     speed:drag.yaw ? drag.speed * direction : carryIn * .66,
-    maxBlur: Math.min(5.6, stage.clientWidth * .0085)
+    maxBlur: phone ? 0 : Math.min(5.6, stage.clientWidth * .0085)
   };
 
   if (swipe?.tracking) swipe.anchor = turn.yaw - swipe.delta * direction;
@@ -1382,6 +1398,7 @@ async function select(index, direction, quick = false, carryIn = 0) {
       incoming = destination.turns[-direction];
       showProduct(turn.destination);
       runtime.pending = null;
+      warmSwipeChain(turn);
       if (runtime.queued) markChoice(runtime.queued.index);
       front.src = destination.poster;
 
@@ -1430,7 +1447,8 @@ async function select(index, direction, quick = false, carryIn = 0) {
 function advance(direction, {focus = false, quick = false} = {}) {
   const current = runtime.queued?.index ?? runtime.pending ?? runtime.current;
   const index = (current + direction + products.length) % products.length;
-  select(index, quick ? -direction : direction, quick);
+  if(quick && phone)swipeStep=direction;
+  select(index, quick ? -direction : outgoingSide(direction), quick);
   if (focus) products[index].button.focus();
 }
 
@@ -1449,14 +1467,31 @@ document.querySelector('.picker').addEventListener('keydown', event => {
 // Do not dispose a sheet just because its flavour is temporarily off stage.
 let warmTimer;
 let openedAt=0,warmEpoch=0,lastMotionInput=-Infinity;
+// The finger moves left for the next flavour. Buttons rotate the opposite way.
+function outgoingSide(step){return phone ? -step : step;}
+function warmSwipeChain(turn){
+  if(!phone || !turn.direct || navigator.connection?.saveData || runtime.queued ||
+     !inView || document.hidden || !motionEnabled) return;
+  const step=-turn.direction;
+  const current=arrived();
+  const candidate=products[(runtime.current+step+products.length)%products.length];
+  swipeAhead=candidate;
+  // Only one more pair. Decode off the main thread while the label is hidden.
+  current.preload(-step);
+  candidate.preload(step);
+  loadPrint(candidate);
+  ensureArt(candidate);
+  schedulePaint();
+}
 function targetTurns(){
   const n=products.length,i=runtime.current;
-  return [[products[i],1],[products[i],-1],[products[(i+1)%n],-1],[products[(i+n-1)%n],1]];
+  return [[products[i],1],[products[i],-1],
+    [products[(i+1)%n],-outgoingSide(1)],[products[(i+n-1)%n],-outgoingSide(-1)]];
 }
 function trimTurns(){
   if(runtime.busy||activeTurn)return;
   const keep=new Set(targetTurns().map(([p,d])=>p.id+':'+d));
-  const limit=phone?4:6;
+  const limit=phone && (navigator.deviceMemory||4)<=4 ? 4 : 6;
   let loaded=products.flatMap(p=>[1,-1].filter(d=>p.turns[d]).map(d=>[p,d]));
   for(const [p,d] of loaded.filter(([p,d])=>!keep.has(p.id+':'+d))){
     if(loaded.length<=limit)break;
@@ -1475,15 +1510,17 @@ function preloadFrames(){
   async function prepareSide(direction){
     const other=products[(i+direction+n)%n];
     loadPrint(other);
-    await Promise.allSettled([current.preload(direction),other.preload(-direction),
+    const side=outgoingSide(direction);
+    await Promise.allSettled([current.preload(side),other.preload(-side),
       other.printTask,ensureArt(other)]);
   }
   async function start(){
     if(!idle())return;
     if(!navigator.connection?.saveData){
-      await prepareSide(1);
+      const first=phone?swipeStep:1;
+      await prepareSide(first);
       if(!idle())return;
-      await prepareSide(-1);
+      await prepareSide(-first);
       if(!idle())return;
       trimTurns();
     }
@@ -1510,12 +1547,12 @@ function warmIntro(){
   if(!opening?.isConnected||introIntent||!introReady||!inView||runtime.busy||document.hidden||!motionEnabled)return;
   const cur=products[0],next=products[1],prev=products[products.length-1];
   // Prepare the most likely first full rotation, then the opposite route.
-  const jobs=[];
-  if(!cur.ready[1])jobs.push(()=>cur.preload(1));
-  if(!next.ready[-1])jobs.push(()=>next.preload(-1));
+  const jobs=[],side=outgoingSide(1);
+  if(!cur.ready[side])jobs.push(()=>cur.preload(side));
+  if(!next.ready[-side])jobs.push(()=>next.preload(-side));
   if(!next.painted)jobs.push(()=>ensureArt(next));
-  if(!cur.ready[-1])jobs.push(()=>cur.preload(-1));
-  if(!prev.ready[1])jobs.push(()=>prev.preload(1));
+  if(!cur.ready[-side])jobs.push(()=>cur.preload(-side));
+  if(!prev.ready[side])jobs.push(()=>prev.preload(side));
   if(!prev.painted)jobs.push(()=>ensureArt(prev));
   const work=()=>{
     if(!opening?.isConnected||introIntent||runtime.busy||!inView||document.hidden)return;
