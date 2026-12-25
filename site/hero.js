@@ -443,7 +443,9 @@ const produceLoaders = new Map();
 const produceQueue = [];
 let produceActive = 0;
 function pumpProduce(){
-  while(produceActive < (opening?.isConnected?1:2) && produceQueue.length){
+  // Overlap network latency without decoding every ingredient at once.
+  const slots = navigator.connection?.saveData ? 1 : (phone ? 2 : 3);
+  while(produceActive < slots && produceQueue.length){
     const job=produceQueue.shift();
     produceActive++;
     job().finally(()=>{produceActive--;pumpProduce();});
@@ -488,10 +490,12 @@ products.forEach((product, index) => {
   let hoverTimer;
   const warm = () => {
     if (motionEnabled && !runtime.busy && index !== runtime.current) {
-      product.preload(index > runtime.current ? -1 : 1);
+      const direction = index > runtime.current ? 1 : -1;
+      arrived().preload(direction);
+      product.preload(-direction);
       clearTimeout(hoverTimer);
       hoverTimer = setTimeout(() => {
-        if (!runtime.busy) requestDetail(product);
+        if (!runtime.busy) { loadPrint(product); ensureArt(product,true); }
       }, 85);
     }
   };
@@ -536,7 +540,12 @@ products.forEach((product, index) => {
           try {await atlas.decode();resolve(atlas);} catch {resolve(null);}
         };
         produceLoaders.set(asset,(urgent=false)=>{
-          if(requested)return;requested=true;
+          if(requested){
+            const pos=urgent ? produceQueue.indexOf(load) : -1;
+            if(pos>0){produceQueue.splice(pos,1);produceQueue.unshift(load);}
+            return;
+          }
+          requested=true;
           if(urgent)produceQueue.unshift(load);else produceQueue.push(load);
           pumpProduce();
         });
@@ -1458,28 +1467,29 @@ function preloadFrames(){
   clearTimeout(warmTimer);
   const epoch=++warmEpoch;
   if(runtime.busy||!motionEnabled||!inView||document.hidden||opening?.isConnected)return;
-  const quiet=performance.now()-lastMotionInput;
-  if(quiet<700){warmTimer=setTimeout(preloadFrames,700-quiet);return;}
   schedulePaint();trimTurns();
   const i=runtime.current,n=products.length,current=arrived();
-  const tasks=[];
-  const following=products[(i+1)%n],previous=products[(i+n-1)%n];
-  for(const p of [following,previous])if(!p.printReady)tasks.push(()=>{loadPrint(p);return p.printTask;});
-  for(const [p,d] of [[current,1],[following,-1]])if(!p.ready[d])tasks.push(()=>p.preload(d));
-  if(!following.painted)tasks.push(()=>ensureArt(following));
-  for(const [p,d] of [[current,-1],[previous,1]])if(!p.ready[d])tasks.push(()=>p.preload(d));
-  if(!previous.painted)tasks.push(()=>ensureArt(previous));
-  if((current.dense?.size||0)<8)tasks.push(()=>requestDetail(current));
-  const next=()=>{
-    if(epoch!==warmEpoch||runtime.busy||!motionEnabled||!inView||document.hidden)return;
-    const quiet=performance.now()-lastMotionInput;
-    if(quiet<700){warmTimer=setTimeout(next,700-quiet);return;}
-    const task=tasks.shift();if(!task){trimTurns();return;}
-    Promise.resolve().then(task).catch(()=>{}).finally(()=>{
-      if(epoch===warmEpoch)warmTimer=setTimeout(next,phone?300:240);
-    });
-  };
-  warmTimer=setTimeout(next,Math.max(180,openedAt+1100-performance.now()));
+  const idle=()=>epoch===warmEpoch&&!runtime.busy&&motionEnabled&&inView&&!document.hidden;
+  // Load both halves together, alongside the print and produce. Keep the
+  // existing two-sheet decoder and memory limits on small devices.
+  async function prepareSide(direction){
+    const other=products[(i+direction+n)%n];
+    loadPrint(other);
+    await Promise.allSettled([current.preload(direction),other.preload(-direction),
+      other.printTask,ensureArt(other)]);
+  }
+  async function start(){
+    if(!idle())return;
+    if(!navigator.connection?.saveData){
+      await prepareSide(1);
+      if(!idle())return;
+      await prepareSide(-1);
+      if(!idle())return;
+      trimTurns();
+    }
+    requestDetail(current);
+  }
+  warmTimer=setTimeout(start,phone?120:80);
 }
 async function initialFront(product){
   const src='assets/startup/s01-'+(phone?'phone':'desktop')+'.webp';

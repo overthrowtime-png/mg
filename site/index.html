@@ -16,6 +16,7 @@ if (/^\/(story|shop)(?:\/|$)/.test(location.pathname)) {
 <link rel="stylesheet" href="style.css?v=hero45-foreground-aligned">
 <link rel="preload" as="image" href="assets/startup/opening-poster.webp" fetchpriority="high">
 
+<link rel="preload" as="script" href="hero.js?v=parallel46">
 </head>
 <body>
 <main class="hero" id="hero" data-product="s01">
@@ -344,7 +345,7 @@ if (/^\/(story|shop)(?:\/|$)/.test(location.pathname)) {
 
 <script>
 (()=>{const video=document.querySelector('.opening-video'),opening=video?.parentElement;
-let started=false,playing=false;const launch=()=>{if(started)return;started=true;const script=document.createElement('script');script.src='hero.js?v=hero45-foreground-aligned';script.async=true;document.body.appendChild(script);};
+let started=false,playing=false;const launch=()=>{if(started)return;started=true;const script=document.createElement('script');script.src='hero.js?v=parallel46';script.async=true;document.body.appendChild(script);};
 const noMotion=(()=>{try{const explicit=new URL(location.href).searchParams.get('motion');const saved=localStorage.getItem('morning-green:motion:'+(location.pathname.endsWith('/index.html')?location.pathname.slice(0,-10):location.pathname));return explicit==='off'||(explicit!=='on'&&saved==='off')||(explicit!=='on'&&saved!=='on'&&matchMedia('(prefers-reduced-motion: reduce)').matches)}catch{return false}})();
 document.addEventListener('click',e=>{
  if(window.__mgReady)return;
@@ -353,14 +354,14 @@ document.addEventListener('click',e=>{
  const action=e.target.closest('[data-act="cart"],a[href="#contact"],a[href="#goi"],a[href="#menu"],a[href="#story"]');
  if(action){e.preventDefault();window.__mgBootAction=action;launch();}
 },true);
-const fallback=setTimeout(launch,650);
+const fallback=setTimeout(launch,120);
 const stage=document.querySelector('.stage');
 stage?.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'&&!window.__mgReady){window.__mgIntroIntent=true;launch();}},{passive:true});
 stage?.addEventListener('pointerdown',()=>{if(!window.__mgReady){window.__mgIntroIntent=true;launch();}},{passive:true});
 if(!video||noMotion||!/Chrome|Chromium|Edg|Firefox/i.test(navigator.userAgent)||/iP(hone|ad|od)/i.test(navigator.userAgent)){video?.removeAttribute('src');launch();return;}
 video.addEventListener('playing',()=>{
  if(!opening?.isConnected)return;
- if(!playing){playing=true;opening.classList.add('video-ready');clearTimeout(fallback);setTimeout(launch,420);}
+ if(!playing){playing=true;opening.classList.add('video-ready');clearTimeout(fallback);launch();}
 },{once:true});
 video.addEventListener('error',launch,{once:true});
 video.muted=true;video.play().catch(launch);
