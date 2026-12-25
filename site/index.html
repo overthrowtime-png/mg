@@ -9,6 +9,9 @@ if (/^\/(story|shop)(?:\/|$)/.test(location.pathname)) {
 }
 </script>
 <meta charset="utf-8">
+<link rel="icon" type="image/png" sizes="64x64" href="/assets/morning-green-64.png">
+<link rel="icon" type="image/svg+xml" sizes="any" href="/assets/morning-green.svg">
+<link rel="apple-touch-icon" href="/assets/morning-green-180.png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#132b20">
 <meta name="description" content="Morning Green — sinh tố rau tươi và nước ép rau củ, từ những nguyên liệu quen thuộc.">
@@ -16,7 +19,7 @@ if (/^\/(story|shop)(?:\/|$)/.test(location.pathname)) {
 <link rel="stylesheet" href="style.css?v=hero45-foreground-aligned">
 <link rel="preload" as="image" href="assets/startup/opening-poster.webp" fetchpriority="high">
 
-<link rel="preload" as="script" href="hero.js?v=parallel46">
+<link rel="preload" as="script" href="hero.js?v=swipe47">
 </head>
 <body>
 <main class="hero" id="hero" data-product="s01">
@@ -345,7 +348,7 @@ if (/^\/(story|shop)(?:\/|$)/.test(location.pathname)) {
 
 <script>
 (()=>{const video=document.querySelector('.opening-video'),opening=video?.parentElement;
-let started=false,playing=false;const launch=()=>{if(started)return;started=true;const script=document.createElement('script');script.src='hero.js?v=parallel46';script.async=true;document.body.appendChild(script);};
+let started=false,playing=false;const launch=()=>{if(started)return;started=true;const script=document.createElement('script');script.src='hero.js?v=swipe47';script.async=true;document.body.appendChild(script);};
 const noMotion=(()=>{try{const explicit=new URL(location.href).searchParams.get('motion');const saved=localStorage.getItem('morning-green:motion:'+(location.pathname.endsWith('/index.html')?location.pathname.slice(0,-10):location.pathname));return explicit==='off'||(explicit!=='on'&&saved==='off')||(explicit!=='on'&&saved!=='on'&&matchMedia('(prefers-reduced-motion: reduce)').matches)}catch{return false}})();
 document.addEventListener('click',e=>{
  if(window.__mgReady)return;
