@@ -1,0 +1,5 @@
+site/** text=auto eol=lf
+*.webp binary
+*.webm binary
+*.png binary
+*.woff2 binary
