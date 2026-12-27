@@ -91,20 +91,16 @@ const products = [
 const runtime = { current: 0, pending: null, queued: null, busy: false };
 const hero = document.querySelector('.hero');
 const stage = hero.querySelector('.stage');
-// On grid-based mobile layouts, mirror the real stage layout without a per-frame read.
+// Mobile has no headline beside the bottle. Share its coordinate space
+// and place the beet behind the label, including after an orientation change.
 const foregroundStage=hero.querySelector('.stage-foreground');
-function alignForegroundStage(){
-  foregroundStage.style.setProperty('--foreground-x',stage.offsetLeft+'px');
-  foregroundStage.style.setProperty('--foreground-y',stage.offsetTop+'px');
-  foregroundStage.style.setProperty('--foreground-size',stage.offsetWidth+'px');
+const overlay=foregroundStage.querySelector('#produce-overlay');
+const stackedHero=matchMedia('(max-width:740px), (max-width:1024px) and (orientation:portrait), (min-width:540px) and (max-width:1024px) and (max-height:560px) and (orientation:landscape)');
+function placeOverlay(){
+  (stackedHero.matches ? stage : foregroundStage).append(overlay);
 }
-alignForegroundStage();
-if(typeof ResizeObserver!=='undefined'){
- const alignmentObserver=new ResizeObserver(alignForegroundStage);
- for(const el of [hero,stage,hero.querySelector('.intro'),hero.querySelector('.header')])if(el)alignmentObserver.observe(el);
-}
-window.addEventListener('resize',alignForegroundStage,{passive:true});
-document.fonts?.ready.then(alignForegroundStage);
+placeOverlay();
+stackedHero.addEventListener('change',placeOverlay);
 
 const opening = stage.querySelector('.opening');
 const introVideo=opening?.querySelector('.opening-video');
@@ -524,7 +520,6 @@ products.forEach((product, index) => {
       pose.className = 'ingredient-pose';
       canvas.className = 'ingredient';
       shadow.className = 'produce-shadow';
-      if (asset === 'beet') pose.classList.add('mobile-hide');
       canvas.dataset.asset = asset;
       pose.style.cssText = '--x:' + x + '%;--y:' + y + '%;--size:' + size + '%;--angle:' + angle + 'deg';
       pose.append(shadow, canvas);
@@ -837,10 +832,8 @@ function place(item, dx, dy, bank, scale, view) {
   item.pose.style.transform = `translate(-50%, -50%) translate(${dx}cqw, ${dy}cqw) rotate(${bank}deg) scale(${scale})`;
   drawView(item, view);
 }
-const compactLayout = matchMedia('(max-width:350px), (max-height:740px) and (max-width:740px)');
 function floatAt(product, seconds) {
   for (const item of product.items) {
-    if (item.asset === 'beet' && compactLayout.matches) continue;
     const pose = restingPose(item, seconds);
     place(item, pose.dx, pose.dy, item.angle + pose.roll, pose.scale, pose.turn);
   }
@@ -1221,7 +1214,7 @@ function flightPose(item, rest, t, direction) {
 
 function orbitProduce(product, direction, entering) {
   product.layers.forEach(layer => layer.classList.add('in-flight'));
-  const visible = product.items.filter(i => i.asset !== 'beet' || !compactLayout.matches);
+  const visible = product.items;
   return progress => {
     const q = clamp01(entering ? (progress - .515) / .485 : 1 - progress / .4);
     const t = entering ? 1 - (1 - q) ** 2 : smooth(q);
